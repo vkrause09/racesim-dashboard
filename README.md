@@ -34,14 +34,38 @@ Only one dashboard runs at a time; starting another stops the previous one. The 
 writes a heartbeat to `data/logs/status.json` so the launcher can show running state.
 There is no telemetry hub: the active dashboard owns the backend connection.
 
+## Launcher
+
+The launcher window lists profiles on the left and has **Profile** and **Theme** tabs on the
+right.
+
+- Game, Units, Layout, and Monitor are searchable dropdowns: type to filter, use arrow keys,
+  `Enter` or click to pick, `Esc` or click outside to close.
+- Display size supports an **aspect-ratio lock**: enable it, edit the ratio (or pick a preset
+  16:9 / 4:3 / 21:9 / 1:1), and changing width or height keeps the ratio.
+- Every text/number field supports normal typing, click-to-select, cursor movement, and
+  backspace/delete.
+
+## Themes
+
+The launcher's **Theme** tab edits the shared UI/editor theme live:
+
+- Presets: Default, Midnight, Light, Amber.
+- Colors: background, panel, border, text, muted, accent, good, and bad. Click a swatch to open
+  a color picker or edit the hex value directly.
+- UI font path (absolute or relative to `data/`); leave empty for the built-in/system UI font.
+
+Theme settings are stored in `data/config.json` under `theme` and apply to both the launcher and
+the editor. Use **Save** to persist changes.
+
 ## Data folder
 
 `data/` lives next to the executable and is created on first run:
 
 ```
-data/config.json            global settings + profile list
+data/config.json            global settings, theme, and profile list
 data/layouts/*.sdash.json   editable layouts
-data/assets/ui.ttf          optional launcher/editor font (falls back to Segoe UI / Arial / raylib default)
+data/assets/ui.ttf          optional launcher/editor font (or set a font path in the Theme tab)
 data/assets/font.ttf        optional dashboard font (falls back to Arial Bold / raylib default)
 data/assets/images/         custom image widget assets (PNG/JPG/BMP/TGA/GIF/QOI)
 data/logs/status.json       dashboard heartbeat
@@ -64,10 +88,20 @@ pick, `Esc` or click outside to close.
 dead controls. Hover any button, field, or checkbox for a concise tooltip explaining what
 it does.
 
-Add an **Image** widget to show custom images. Put files in `data/assets/images/`, pick an
-**Off image** and optional **On image**, then bind a trigger channel and threshold. The on
-image is shown while the channel is at or above the threshold, otherwise the off image is
-shown (preserving the image's aspect ratio inside the widget box).
+Widgets support **shapes** (rect, rounded, circle), **rotation**, border width/color, horizontal
+and vertical alignment, and per-widget colors with a color picker on every color field. Tach and
+bar widgets can render as **circular gauges**: set Shape to Circle and configure arc degrees,
+start angle, bar thickness, and optional Fill→Secondary gradient. Lamps support on/off text,
+fill, and border colors plus a solid (no-flash) mode; tyres support color-coded temperatures;
+shift lights treat a blink interval of 0 as solid.
+
+The composite lap, delta, progress, power-bar, and pedal widgets were removed; the same
+displays are built from Value, Bar, and Text widgets.
+
+Add an **Image** widget to show custom images. Use the **Pick** button to open the in-app file
+browser, choose an image (PNG/JPG/BMP/TGA/GIF/QOI), and it is imported into
+`data/assets/images/`. Bind a trigger channel and threshold to switch between the off image and
+optional on image (preserving the image's aspect ratio inside the widget box).
 
 Shortcuts: `Ctrl+S` save, `Ctrl+Z` / `Ctrl+Y` undo/redo, `Ctrl+D` duplicate,
 `Ctrl+N` new layout, `Del` delete, `G` grid, `N` snap, `P` preview, `[`/`]` draw order,

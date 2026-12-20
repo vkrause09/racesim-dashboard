@@ -60,6 +60,24 @@ pub const Display = struct {
     always_on_top: bool = false,
     fps: i32 = 60,
     hide_cursor: bool = true,
+    /// Keep width/height at a fixed editable aspect ratio.
+    lock_aspect: bool = false,
+    aspect_w: i32 = 16,
+    aspect_h: i32 = 9,
+};
+
+/// UI theme shared by the launcher and editor.
+pub const Theme = struct {
+    /// Path to a UI TTF (empty = bundled/system default).
+    font: []const u8 = "",
+    bg: []const u8 = "#0e1117",
+    panel: []const u8 = "#151921",
+    border: []const u8 = "#28303e",
+    text: []const u8 = "#e6e9ef",
+    muted: []const u8 = "#969ba5",
+    accent: []const u8 = "#64c8ff",
+    good: []const u8 = "#3fd47f",
+    bad: []const u8 = "#ff6b6b",
 };
 
 pub const TelemetryCfg = struct {
@@ -87,6 +105,7 @@ pub const Config = struct {
     version: u32 = 1,
     /// Profile used when the launcher starts.
     active: []const u8 = "",
+    theme: Theme = .{},
     profiles: []Profile = &.{},
 
     pub fn find(self: *const Config, id: []const u8) ?*Profile {
@@ -181,6 +200,7 @@ pub fn validate(cfg: Config) ValidationError!void {
         if (p.layout.len == 0) return error.EmptyLayout;
         if (p.game == .fh6 and p.telemetry.port == 0) return error.InvalidPort;
         if (p.display.width < 64 or p.display.height < 64) return error.InvalidSize;
+        if (p.display.aspect_w < 1 or p.display.aspect_h < 1) return error.InvalidSize;
         if (p.display.fps < 0 or p.display.fps > 480) return error.InvalidFps;
         for (cfg.profiles[0..i]) |other| {
             if (std.mem.eql(u8, other.id, p.id)) return error.DuplicateProfileId;

@@ -388,6 +388,7 @@ const Mapping = struct {
 
     fn ptr(self: *const Mapping, comptime T: type) ?*const T {
         const v = self.view orelse return null;
+        if (MAP_SIZE < @sizeOf(T)) return null;
         return @ptrCast(@alignCast(v));
     }
 };

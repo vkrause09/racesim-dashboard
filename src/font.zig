@@ -45,7 +45,25 @@ fn resolvePath(store: *const Store, buf: []u8) []const u8 {
 }
 
 pub fn init(store: *const Store) void {
+    initWithFont(store, "");
+}
+
+/// Initialise the UI font. A non-empty `override` (absolute path or path
+/// relative to `data/`) takes priority over the bundled/system default.
+pub fn initWithFont(store: *const Store, override: []const u8) void {
     var buf: [512]u8 = undefined;
+    if (override.len > 0) {
+        if (std.fs.path.isAbsolute(override)) {
+            initPath(override);
+        } else if (store.exists(override)) {
+            const p: ?[]u8 = store.path(override) catch null;
+            if (p) |pp| {
+                defer store.gpa.free(pp);
+                initPath(copyToBuf(&buf, pp));
+            } else initPath(resolvePath(store, &buf));
+        } else initPath(override);
+        return;
+    }
     const path = resolvePath(store, &buf);
     initPath(path);
 }
@@ -61,7 +79,7 @@ pub fn initPath(path: []const u8) void {
     var zbuf: [512]u8 = undefined;
     @memcpy(zbuf[0..path.len], path);
     zbuf[path.len] = 0;
-    if (rl.loadFontEx(zbuf[0..path.len :0], 18, null)) |f| {
+    if (rl.loadFontEx(zbuf[0..path.len :0], 36, null)) |f| {
         g_font = f;
         g_custom = true;
         rl.setTextureFilter(f.texture, .bilinear);
