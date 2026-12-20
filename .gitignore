@@ -1,4 +1,6 @@
 .zig-cache/
+references/
+references/*
 zig-out/
 zig-pkg/
 launcher/*

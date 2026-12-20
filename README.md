@@ -3,6 +3,10 @@
 Universal sim-racing dashboard for **Forza Horizon 6**, **Assetto Corsa**, and **Assetto Corsa Rally**.
 One executable provides a launcher, a dashboard runtime, a telemetry probe, and a widget-based layout editor.
 
+![simdash dashboard — built-in ACR Rally layout running on demo telemetry](docs/images/dashboard.png)
+
+![simdash dashboard — built-in FH6 Track layout running on demo telemetry](docs/images/dashboard-fh6.png)
+
 ## Universal dashboard model
 
 Layouts are `.sdash.json` files that bind widgets to **canonical telemetry channels**
@@ -38,6 +42,8 @@ There is no telemetry hub: the active dashboard owns the backend connection.
 
 The launcher window lists profiles on the left and has **Profile** and **Theme** tabs on the
 right.
+
+![simdash launcher](docs/images/launcher.png)
 
 - Game, Units, Layout, and Monitor are searchable dropdowns: type to filter, use arrow keys,
   `Enter` or click to pick, `Esc` or click outside to close.
@@ -78,6 +84,8 @@ pan/zoom/snap canvas with drag-to-move and corner resize handles, and an inspect
 Widget/Colors/Layout tabs. Widgets can be duplicated, deleted, reordered, nudged with arrow
 keys, and previewed with demo telemetry. Undo/redo uses layout snapshots (64 deep).
 Save writes to `data/layouts/<id>.sdash.json`.
+
+![simdash layout editor](docs/images/editor.png)
 
 The inspector includes whole-box alignment buttons (left / center H / right / top /
 center V / bottom relative to the layout). Channel, layout, corner, alignment and asset
