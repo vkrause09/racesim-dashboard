@@ -9,9 +9,9 @@ const tel = @import("telemetry.zig");
 pub const acr_rally_id = "acr-rally";
 pub const fh6_track_id = "fh6-track";
 
-fn w(comptime base: layout.Widget, comptime overrides: anytype) layout.Widget {
+fn w(base: layout.Widget, overrides: anytype) layout.Widget {
     var out = base;
-    inline for (@typeInfo(@TypeOf(overrides)).@"struct".field_names) |field_name| {
+    inline for (comptime @typeInfo(@TypeOf(overrides)).@"struct".field_names) |field_name| {
         @field(out, field_name) = @field(overrides, field_name);
     }
     return out;
@@ -30,13 +30,15 @@ pub fn acrLayout(allocator: std.mem.Allocator) !layout.Layout {
     // RPM gradient strips, top and bottom.
     try widgets.append(allocator, w(layout.Widget.defaults(.tach), .{
         .x = 0, .y = 0, .w = 1024, .h = 80,
-        .edge = .bottom, .gap = 0, .segments = 4,
-        .track = "#000000", .border = "#a5a5a58c",
+        .edge = .bottom, .gap = 0, .segments = 0,
+        .track = "#000000", .fill = "#00ff00", .color = "#ff0000",
+        .accent_color = "#a5a5a58c", .border = "#a5a5a58c",
     }));
     try widgets.append(allocator, w(layout.Widget.defaults(.tach), .{
         .x = 0, .y = 520, .w = 1024, .h = 80,
-        .edge = .top, .gap = 0, .segments = 4,
-        .track = "#000000", .border = "#a5a5a58c",
+        .edge = .top, .gap = 0, .segments = 0,
+        .track = "#000000", .fill = "#00ff00", .color = "#ff0000",
+        .accent_color = "#a5a5a58c", .border = "#a5a5a58c",
     }));
 
     // Left column: tyres, TC/ABS lamps, stage time.
@@ -48,13 +50,19 @@ pub fn acrLayout(allocator: std.mem.Allocator) !layout.Layout {
         .x = 14, .y = 306, .w = 108, .h = 72, .label = "TC",
         .channel = .tc_enabled, .channel2 = .tc_active,
         .font_size = 45, .blink_ms = 140,
-        .color = "#ff8c00", .border = "#303030",
+        .color = "#ff8c00", .border = "#303030", .border_width = 2,
+        .on_fill = "#ff8c00", .off_fill = "#000000",
+        .on_text_color = "#000000", .off_text_color = "#777777",
+        .on_border = "#ff8c00", .off_border = "#303030",
     }));
     try widgets.append(allocator, w(layout.Widget.defaults(.lamp), .{
         .x = 128, .y = 306, .w = 108, .h = 72, .label = "ABS",
         .channel = .abs_enabled, .channel2 = .abs_active,
         .font_size = 45, .blink_ms = 140,
-        .color = "#e62020", .border = "#303030",
+        .color = "#e62020", .border = "#303030", .border_width = 2,
+        .on_fill = "#e62020", .off_fill = "#000000",
+        .on_text_color = "#000000", .off_text_color = "#777777",
+        .on_border = "#e62020", .off_border = "#303030",
     }));
     try widgets.append(allocator, w(layout.Widget.defaults(.text), .{
         .x = 14, .y = 396, .w = 200, .h = 24, .text = "STAGE TIME",
@@ -74,15 +82,27 @@ pub fn acrLayout(allocator: std.mem.Allocator) !layout.Layout {
         .fill = "#ff0000",
     }));
 
-    // Centre-bottom: pedal/clutch input bars.
-    try widgets.append(allocator, w(layout.Widget.defaults(.pedals), .{
-        .x = 303, .y = 452, .w = 412, .h = 60,
-        .orientation = .horizontal, .gap = 6,
-        .font_size = 20, .label_size = 20,
-        .show_handbrake = false,
-        .track = "#202020", .border = "#303030",
+    // Centre-bottom: pedal/clutch input bars (built from generic Bar widgets).
+    try widgets.append(allocator, w(layout.Widget.defaults(.bar), .{
+        .x = 303, .y = 452, .w = 412, .h = 16,
+        .channel = .throttle, .label = "T", .show_label = true,
+        .orientation = .horizontal, .font_size = 20,
+        .fill = "#13ba0d", .track = "#202020", .border = "#303030", .border_width = 1,
         .label_color = "#989898",
-        .throttle_color = "#13ba0d", .brake_color = "#ff0303", .clutch_color = "#919191",
+    }));
+    try widgets.append(allocator, w(layout.Widget.defaults(.bar), .{
+        .x = 303, .y = 473, .w = 412, .h = 16,
+        .channel = .brake, .label = "B", .show_label = true,
+        .orientation = .horizontal, .font_size = 20,
+        .fill = "#ff0303", .track = "#202020", .border = "#303030", .border_width = 1,
+        .label_color = "#989898",
+    }));
+    try widgets.append(allocator, w(layout.Widget.defaults(.bar), .{
+        .x = 303, .y = 494, .w = 412, .h = 16,
+        .channel = .clutch, .label = "C", .show_label = true,
+        .orientation = .horizontal, .font_size = 20,
+        .fill = "#919191", .track = "#202020", .border = "#303030", .border_width = 1,
+        .label_color = "#989898",
     }));
 
     // Right column: speed, RPM, stage progress.
@@ -108,9 +128,10 @@ pub fn acrLayout(allocator: std.mem.Allocator) !layout.Layout {
         .x = 788, .y = 388, .w = 100, .h = 24, .text = "STAGE",
         .font_size = 20, .color = "#989898",
     }));
-    try widgets.append(allocator, w(layout.Widget.defaults(.progress), .{
-        .x = 788, .y = 410, .w = 220, .h = 72,
-        .font_size = 72, .color = "#ffffff", .@"align" = .left,
+    try widgets.append(allocator, w(layout.Widget.defaults(.value), .{
+        .x = 788, .y = 410, .w = 220, .h = 72, .channel = .progress,
+        .text = "%", .font_size = 72, .color = "#ffffff", .@"align" = .left,
+        .valign = .middle, .fill = "#00000000",
     }));
 
     try widgets.append(allocator, w(layout.Widget.defaults(.waiting), .{
@@ -171,13 +192,15 @@ pub fn fh6Layout(allocator: std.mem.Allocator) !layout.Layout {
     // RPM strips.
     try widgets.append(allocator, w(layout.Widget.defaults(.tach), .{
         .x = 0, .y = 0, .w = 1024, .h = 80,
-        .edge = .bottom, .gap = 4, .segments = 2,
-        .track = "#16181e", .border = "#00b4ff78",
+        .edge = .bottom, .gap = 4, .segments = 0,
+        .track = "#16181e", .fill = "#00ff00", .color = "#ff3030",
+        .border = "#00b4ff78", .border_width = 1,
     }));
     try widgets.append(allocator, w(layout.Widget.defaults(.tach), .{
         .x = 0, .y = 520, .w = 1024, .h = 80,
-        .edge = .top, .gap = 1, .segments = 2,
-        .track = "#16181e", .border = "#00b4ff78",
+        .edge = .top, .gap = 1, .segments = 0,
+        .track = "#16181e", .fill = "#00ff00", .color = "#ff3030",
+        .border = "#00b4ff78", .border_width = 1,
     }));
 
     // Left panel: power/torque/boost readouts + position.
@@ -216,18 +239,31 @@ pub fn fh6Layout(allocator: std.mem.Allocator) !layout.Layout {
         .show_pressure = false, .show_brake = false, .show_wear = false,
     }));
 
-    // Power bars (over the left quarter box).
-    try widgets.append(allocator, w(layout.Widget.defaults(.power_bars), .{
-        .x = 251, .y = 80, .w = 100, .h = 440,
-        .label_size = 20, .track = "#1c1e26", .border = "#28303e",
-        .label_color = "#969ba5",
+    // Power bars (over the left quarter box), built from generic Bar widgets.
+    try widgets.append(allocator, w(layout.Widget.defaults(.bar), .{
+        .x = 251, .y = 80, .w = 33, .h = 440,
+        .channel = .boost, .orientation = .vertical, .label = "B", .show_label = true,
+        .font_size = 20, .fill = "#a103fc", .track = "#1c1e26",
+        .border = "#28303e", .border_width = 1, .label_color = "#969ba5",
+    }));
+    try widgets.append(allocator, w(layout.Widget.defaults(.bar), .{
+        .x = 284, .y = 80, .w = 33, .h = 440,
+        .channel = .torque, .orientation = .vertical, .label = "T", .show_label = true,
+        .font_size = 20, .fill = "#0818ff", .track = "#1c1e26",
+        .border = "#28303e", .border_width = 1, .label_color = "#969ba5",
+    }));
+    try widgets.append(allocator, w(layout.Widget.defaults(.bar), .{
+        .x = 317, .y = 80, .w = 33, .h = 440,
+        .channel = .power, .orientation = .vertical, .label = "P", .show_label = true,
+        .font_size = 20, .fill = "#ff0303", .track = "#1c1e26",
+        .border = "#28303e", .border_width = 1, .label_color = "#969ba5",
     }));
 
     // Centre: delta, shift light, gear.
-    try widgets.append(allocator, w(layout.Widget.defaults(.delta), .{
-        .x = 0, .y = 130, .w = 1024, .h = 55,
-        .font_size = 55, .@"align" = .center,
-        .color = "#64d2ff", .color2 = "#64d2ff",
+    try widgets.append(allocator, w(layout.Widget.defaults(.value), .{
+        .x = 0, .y = 130, .w = 1024, .h = 55, .channel = .delta,
+        .font_size = 55, .@"align" = .center, .valign = .middle,
+        .color = "#64d2ff", .fill = "#00000000",
     }));
     try widgets.append(allocator, w(layout.Widget.defaults(.shift_light), .{
         .x = 351, .y = 190, .w = 323, .h = 330,
@@ -241,16 +277,30 @@ pub fn fh6Layout(allocator: std.mem.Allocator) !layout.Layout {
         .fill = "#00000000",
     }));
 
-    // Right quarter: pedal stack E C B T.
-    try widgets.append(allocator, w(layout.Widget.defaults(.pedals), .{
-        .x = 675, .y = 80, .w = 100, .h = 440,
-        .orientation = .vertical, .reverse_order = true, .gap = 0,
-        .font_size = 20, .label_size = 20,
-        .show_handbrake = true,
-        .track = "#1c1e26", .border = "#28303e",
-        .label_color = "#969ba5",
-        .handbrake_color = "#a103fc", .clutch_color = "#0818ff",
-        .brake_color = "#ff0303", .throttle_color = "#13ba0d",
+    // Right quarter: pedal stack E C B T (built from generic Bar widgets).
+    try widgets.append(allocator, w(layout.Widget.defaults(.bar), .{
+        .x = 675, .y = 80, .w = 25, .h = 440,
+        .channel = .handbrake, .orientation = .vertical, .label = "E", .show_label = true,
+        .font_size = 20, .fill = "#a103fc", .track = "#1c1e26",
+        .border = "#28303e", .border_width = 1, .label_color = "#969ba5",
+    }));
+    try widgets.append(allocator, w(layout.Widget.defaults(.bar), .{
+        .x = 700, .y = 80, .w = 25, .h = 440,
+        .channel = .clutch, .orientation = .vertical, .label = "C", .show_label = true,
+        .font_size = 20, .fill = "#0818ff", .track = "#1c1e26",
+        .border = "#28303e", .border_width = 1, .label_color = "#969ba5",
+    }));
+    try widgets.append(allocator, w(layout.Widget.defaults(.bar), .{
+        .x = 725, .y = 80, .w = 25, .h = 440,
+        .channel = .brake, .orientation = .vertical, .label = "B", .show_label = true,
+        .font_size = 20, .fill = "#ff0303", .track = "#1c1e26",
+        .border = "#28303e", .border_width = 1, .label_color = "#969ba5",
+    }));
+    try widgets.append(allocator, w(layout.Widget.defaults(.bar), .{
+        .x = 750, .y = 80, .w = 25, .h = 440,
+        .channel = .throttle, .orientation = .vertical, .label = "T", .show_label = true,
+        .font_size = 20, .fill = "#13ba0d", .track = "#1c1e26",
+        .border = "#28303e", .border_width = 1, .label_color = "#969ba5",
     }));
 
     // Right panel: speed, RPM, lap panel.
@@ -270,12 +320,25 @@ pub fn fh6Layout(allocator: std.mem.Allocator) !layout.Layout {
         .x = 830, .y = 440, .w = 160, .h = 72, .channel = .rpm,
         .font_size = 72, .color = "#ffffff", .@"align" = .left,
     }));
-    try widgets.append(allocator, w(layout.Widget.defaults(.lap_panel), .{
-        .x = 774, .y = 80, .w = 250, .h = 260,
-        .font_size = 55, .label_size = 20,
-        .color = "#ffffff", .label_color = "#969ba5", .accent_color = "#64c8ff",
-        .track = "#28303e",
-    }));
+    // Lap panel (built from Text + Value widgets).
+    {
+        const lap_rows = [_]struct { title: []const u8, ch: tel.Channel, y: f32, label_col: []const u8 }{
+            .{ .title = "BEST LAP", .ch = .lap_best, .y = 80, .label_col = "#969ba5" },
+            .{ .title = "LAST LAP", .ch = .lap_last, .y = 80 + 86.67, .label_col = "#64c8ff" },
+            .{ .title = "CURRENT LAP", .ch = .lap_current, .y = 80 + 173.34, .label_col = "#64c8ff" },
+        };
+        for (lap_rows) |row| {
+            try widgets.append(allocator, w(layout.Widget.defaults(.text), .{
+                .x = 784, .y = row.y + 8, .w = 230, .h = 24, .text = row.title,
+                .font_size = 20, .color = row.label_col, .@"align" = .left, .valign = .top,
+            }));
+            try widgets.append(allocator, w(layout.Widget.defaults(.value), .{
+                .x = 784, .y = row.y + 20, .w = 230, .h = 55, .channel = row.ch,
+                .font_size = 55, .color = "#ffffff", .@"align" = .right, .valign = .top,
+                .fill = "#00000000",
+            }));
+        }
+    }
 
     try widgets.append(allocator, w(layout.Widget.defaults(.waiting), .{
         .x = 190, .y = 530, .w = 700, .h = 55,

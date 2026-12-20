@@ -12,6 +12,9 @@ const render = @import("render.zig");
 const builtins = @import("builtins.zig");
 const demo_backend = @import("backends/demo.zig");
 const ui_font = @import("font.zig");
+const config = @import("config.zig");
+const ui_input = @import("ui_input.zig");
+const color_picker = @import("color_picker.zig");
 
 const Store = paths.Store;
 
@@ -47,26 +50,104 @@ fn rect(x: f32, y: f32, w: f32, h: f32) rl.Rectangle {
     return .{ .x = x, .y = y, .width = w, .height = h };
 }
 
+/// Scales the editor's designed-at-13px label sizes up for readability.
+fn scaledSize(size: i32) i32 {
+    return @max(1, @as(i32, @intFromFloat(@round(@as(f32, @floatFromInt(size)) * 1.22))));
+}
+
 fn drawText(s: []const u8, x: i32, y: i32, size: i32, col: rl.Color) void {
-    ui_font.drawText(s, @floatFromInt(x), @floatFromInt(y), size, col);
+    ui_font.drawText(s, @floatFromInt(x), @floatFromInt(y), scaledSize(size), col);
 }
 
 fn drawTextF(s: []const u8, x: f32, y: f32, size: i32, col: rl.Color) void {
-    ui_font.drawText(s, x, y, size, col);
+    ui_font.drawText(s, x, y, scaledSize(size), col);
 }
 
 fn textWidth(s: []const u8, size: i32) f32 {
-    return ui_font.textWidth(s, size);
+    return ui_font.textWidth(s, scaledSize(size));
+}
+
+fn fitFontPx(s: []const u8, max_w: f32, size: i32) i32 {
+    var sz: i32 = scaledSize(size);
+    const limit = @max(4.0, max_w);
+    while (sz > 10 and ui_font.textWidth(s, sz) > limit) sz -= 1;
+    return sz;
+}
+
+fn drawCenteredFitted(s: []const u8, bounds: rl.Rectangle, size: i32, col: rl.Color) void {
+    const sz = fitFontPx(s, bounds.width - 10.0, size);
+    const tw = ui_font.textWidth(s, sz);
+    const sf: f32 = @floatFromInt(sz);
+    ui_font.drawText(s, bounds.x + (bounds.width - tw) * 0.5, bounds.y + (bounds.height - sf) * 0.5 - 1.0, sz, col);
 }
 
 fn buttonZ(bounds: rl.Rectangle, text: []const u8) bool {
-    var buf: [256]u8 = undefined;
-    return gui.button(bounds, fmtZ(&buf, "{s}", .{text}));
+    if (bounds.width <= 2.0 or bounds.height <= 2.0) return false;
+    const locked = gui.isLocked();
+    const hover = !locked and rl.checkCollisionPointRec(rl.getMousePosition(), bounds);
+    const pressed = hover and rl.isMouseButtonDown(.left);
+    const bg = if (pressed)
+        mixHex(col_panel, col_accent, 0.28)
+    else if (hover)
+        mixHex(col_panel, col_accent, 0.16)
+    else
+        mixHex(col_bg, col_panel, 0.55);
+    rl.drawRectangleRec(bounds, bg);
+    rl.drawRectangleLinesEx(bounds, 1.0, if (hover) col_accent else mixHex(col_border, col_text, 0.12));
+    drawCenteredFitted(text, bounds, 16, if (locked) col_muted else col_text);
+    return hover and rl.isMouseButtonPressed(.left);
 }
 
-fn checkBoxZ(bounds: rl.Rectangle, text: []const u8, checked: *bool) bool {
-    var buf: [256]u8 = undefined;
-    return gui.checkBox(bounds, fmtZ(&buf, "{s}", .{text}), checked);
+fn toggleButtonZ(bounds: rl.Rectangle, text: []const u8, active: bool) bool {
+    if (bounds.width <= 2.0 or bounds.height <= 2.0) return false;
+    const locked = gui.isLocked();
+    const hover = !locked and rl.checkCollisionPointRec(rl.getMousePosition(), bounds);
+    const bg = if (active)
+        col_accent
+    else if (hover)
+        mixHex(col_panel, col_accent, 0.16)
+    else
+        mixHex(col_bg, col_panel, 0.55);
+    rl.drawRectangleRec(bounds, bg);
+    rl.drawRectangleLinesEx(bounds, 1.0, if (active or hover) col_accent else mixHex(col_border, col_text, 0.12));
+    const txt_col = if (active)
+        color_picker.contrastText(col_accent)
+    else if (locked)
+        col_muted
+    else
+        col_text;
+    drawCenteredFitted(text, bounds, 16, txt_col);
+    return !locked and hover and rl.isMouseButtonPressed(.left);
+}
+
+fn toggleSwitchZ(bounds: rl.Rectangle, text: []const u8, active: bool) bool {
+    if (bounds.width <= 2.0 or bounds.height <= 2.0) return false;
+    const locked = gui.isLocked();
+    const hover = !locked and rl.checkCollisionPointRec(rl.getMousePosition(), bounds);
+    const bg = if (active)
+        col_accent
+    else if (hover)
+        mixHex(col_panel, col_accent, 0.16)
+    else
+        mixHex(col_bg, col_panel, 0.55);
+    rl.drawRectangleRec(bounds, bg);
+    rl.drawRectangleLinesEx(bounds, 1.0, if (active or hover) col_accent else mixHex(col_border, col_text, 0.12));
+    const txt_col = if (active)
+        color_picker.contrastText(col_accent)
+    else if (locked)
+        col_muted
+    else
+        col_text;
+    const pad: f32 = 10.0;
+    const state = if (active) "ON" else "OFF";
+    const st_sz: i32 = 14;
+    const stw = ui_font.textWidth(state, st_sz);
+    const sz = fitFontPx(text, bounds.width - pad * 2.0 - stw - 10.0, 16);
+    const sf: f32 = @floatFromInt(sz);
+    const stf: f32 = @floatFromInt(st_sz);
+    ui_font.drawText(text, bounds.x + pad, bounds.y + (bounds.height - sf) * 0.5 - 1.0, sz, txt_col);
+    ui_font.drawText(state, bounds.x + bounds.width - pad - stw, bounds.y + (bounds.height - stf) * 0.5 - 1.0, st_sz, txt_col);
+    return !locked and hover and rl.isMouseButtonPressed(.left);
 }
 
 // ---------------------------------------------------------------------------
@@ -119,12 +200,7 @@ fn kindDesc(kind: layout.Kind) []const u8 {
         .tyres => "Four tyre boxes: temperature colour, pressures, optional brake and wear bars.",
         .lamp => "Indicator light that is lit or flashing based on channels (e.g. TC).",
         .gear => "Large current-gear character with a redline flash.",
-        .shift_light => "Full-window flash overlay that triggers near the redline.",
-        .lap_panel => "Best / last / current lap times in one panel.",
-        .delta => "Live difference to the reference lap (+/-).",
-        .power_bars => "Three vertical bars: boost, torque and power.",
-        .progress => "Race progress as a percentage or distance.",
-        .pedals => "Throttle, brake, clutch (and handbrake) input bars.",
+        .shift_light => "Overlay shape that triggers near the redline.",
         .waiting => "Message shown until the game connects.",
         .image => "Custom image that can switch between two pictures (e.g. TC light off/on).",
     };
@@ -133,65 +209,87 @@ fn kindDesc(kind: layout.Kind) []const u8 {
 const TextEdit = enum { none, started, stopped };
 
 fn textField(active: anytype, field: @TypeOf(active.*), bounds: rl.Rectangle, buf: []u8) TextEdit {
-    const editing = active.* == field;
-    if (editing and rl.isMouseButtonPressed(.left) and !rl.checkCollisionPointRec(rl.getMousePosition(), bounds)) {
-        const E = @TypeOf(active.*);
-        active.* = @as(E, @enumFromInt(0));
-        return .stopped;
-    }
-    if (buf.len == 0) return .none;
-    // raygui takes the full buffer capacity and expects a NUL-terminated
-    // sentinel slice; keep the last byte zero so the slice stays valid.
-    buf[buf.len - 1] = 0;
-    if (gui.textBox(bounds, buf[0 .. buf.len - 1 : 0], editing)) {
-        if (editing) {
-            const E = @TypeOf(active.*);
-            active.* = @as(E, @enumFromInt(0));
-            return .stopped;
-        }
-        active.* = field;
-        return .started;
-    }
-    return .none;
+    const r = ui_input.edit(active, field, bounds, buf, 16, false);
+    return switch (r) {
+        .none => .none,
+        .started => .started,
+        .stopped => .stopped,
+    };
 }
 
-fn applyDarkStyle() void {
-    @setEvalBranchQuota(200000);
-    gui.setStyle(.default, .background_color, hexColor(0x0f131aff));
-    gui.setStyle(.default, .line_color, hexColor(0x28303eff));
-    gui.setStyle(.default, .text_size, 16);
-    gui.setStyle(.default, .text_spacing, 1);
-    inline for (.{ .button, .toggle, .checkbox, .combobox, .dropdownbox, .textbox, .valuebox, .slider, .listview, .progressbar, .statusbar }) |c| {
-        gui.setStyle(c, .border_color_normal, hexColor(0x303a4dff));
-        gui.setStyle(c, .base_color_normal, hexColor(0x1b202bff));
-        gui.setStyle(c, .text_color_normal, hexColor(0xe6e9efff));
-        gui.setStyle(c, .border_color_focused, hexColor(0x3d82f6ff));
-        gui.setStyle(c, .base_color_focused, hexColor(0x232a38ff));
-        gui.setStyle(c, .text_color_focused, hexColor(0xffffffff));
-        gui.setStyle(c, .border_color_pressed, hexColor(0x64c8ffff));
-        gui.setStyle(c, .base_color_pressed, hexColor(0x2d3648ff));
-        gui.setStyle(c, .text_color_pressed, hexColor(0xffffffff));
-        gui.setStyle(c, .border_color_disabled, hexColor(0x222833ff));
-        gui.setStyle(c, .base_color_disabled, hexColor(0x141820ff));
-        gui.setStyle(c, .text_color_disabled, hexColor(0x5a6270ff));
-        gui.setStyle(c, .border_width, 1);
-        gui.setStyle(c, .text_padding, 6);
-    }
+fn colorOr(s: []const u8, fallback: rl.Color) rl.Color {
+    return render.parseColor(s) orelse fallback;
 }
 
 fn hexColor(v: u32) i32 {
     return @bitCast(v);
 }
 
-const col_bg = rl.Color{ .r = 0x0e, .g = 0x11, .b = 0x17, .a = 255 };
-const col_panel = rl.Color{ .r = 0x15, .g = 0x19, .b = 0x21, .a = 255 };
-const col_border = rl.Color{ .r = 0x28, .g = 0x30, .b = 0x3e, .a = 255 };
-const col_text = rl.Color{ .r = 0xe6, .g = 0xe9, .b = 0xef, .a = 255 };
-const col_muted = rl.Color{ .r = 0x96, .g = 0x9b, .b = 0xa5, .a = 255 };
-const col_accent = rl.Color{ .r = 0x64, .g = 0xc8, .b = 0xff, .a = 255 };
-const col_good = rl.Color{ .r = 0x3f, .g = 0xd4, .b = 0x7f, .a = 255 };
-const col_bad = rl.Color{ .r = 0xff, .g = 0x6b, .b = 0x6b, .a = 255 };
-const col_handle = rl.Color{ .r = 0xf4, .g = 0xf7, .b = 0xff, .a = 255 };
+var col_bg = rl.Color{ .r = 0x0e, .g = 0x11, .b = 0x17, .a = 255 };
+var col_panel = rl.Color{ .r = 0x15, .g = 0x19, .b = 0x21, .a = 255 };
+var col_border = rl.Color{ .r = 0x28, .g = 0x30, .b = 0x3e, .a = 255 };
+var col_text = rl.Color{ .r = 0xe6, .g = 0xe9, .b = 0xef, .a = 255 };
+var col_muted = rl.Color{ .r = 0x96, .g = 0x9b, .b = 0xa5, .a = 255 };
+var col_accent = rl.Color{ .r = 0x64, .g = 0xc8, .b = 0xff, .a = 255 };
+var col_good = rl.Color{ .r = 0x3f, .g = 0xd4, .b = 0x7f, .a = 255 };
+var col_bad = rl.Color{ .r = 0xff, .g = 0x6b, .b = 0x6b, .a = 255 };
+var col_handle = rl.Color{ .r = 0xf4, .g = 0xf7, .b = 0xff, .a = 255 };
+
+fn applyTheme(theme: config.Theme) void {
+    col_bg = colorOr(theme.bg, col_bg);
+    col_panel = colorOr(theme.panel, col_panel);
+    col_border = colorOr(theme.border, col_border);
+    col_text = colorOr(theme.text, col_text);
+    col_muted = colorOr(theme.muted, col_muted);
+    col_accent = colorOr(theme.accent, col_accent);
+    col_good = colorOr(theme.good, col_good);
+    col_bad = colorOr(theme.bad, col_bad);
+    col_handle = col_text;
+    applyUiStyle();
+}
+
+fn toHex(c: rl.Color) u32 {
+    return (@as(u32, c.r) << 24) | (@as(u32, c.g) << 16) | (@as(u32, c.b) << 8) | c.a;
+}
+
+fn mixHex(a: rl.Color, b: rl.Color, t: f32) rl.Color {
+    const k = std.math.clamp(t, 0, 1);
+    const f = struct {
+        fn lerp(x: u8, y: u8, q: f32) u8 {
+            return @intFromFloat(@as(f32, @floatFromInt(x)) + (@as(f32, @floatFromInt(y)) - @as(f32, @floatFromInt(x))) * q);
+        }
+    };
+    return .{ .r = f.lerp(a.r, b.r, k), .g = f.lerp(a.g, b.g, k), .b = f.lerp(a.b, b.b, k), .a = 255 };
+}
+
+fn applyUiStyle() void {
+    @setEvalBranchQuota(200000);
+    const field_bg = mixHex(col_bg, col_panel, 0.5);
+    const focused_bg = mixHex(col_panel, col_accent, 0.12);
+    const pressed_bg = mixHex(col_panel, col_accent, 0.22);
+    const disabled_bg = mixHex(col_bg, col_panel, 0.25);
+    gui.setStyle(.default, .background_color, hexColor(toHex(col_bg)));
+    gui.setStyle(.default, .line_color, hexColor(toHex(col_border)));
+    gui.setStyle(.default, .text_size, 17);
+    gui.setStyle(.default, .text_spacing, 1);
+    inline for (.{ .button, .toggle, .checkbox, .combobox, .dropdownbox, .textbox, .valuebox, .slider, .listview, .progressbar, .statusbar }) |c| {
+        gui.setStyle(c, .border_color_normal, hexColor(toHex(mixHex(col_border, col_text, 0.12))));
+        gui.setStyle(c, .base_color_normal, hexColor(toHex(field_bg)));
+        gui.setStyle(c, .text_color_normal, hexColor(toHex(col_text)));
+        gui.setStyle(c, .border_color_focused, hexColor(toHex(col_accent)));
+        gui.setStyle(c, .base_color_focused, hexColor(toHex(focused_bg)));
+        gui.setStyle(c, .text_color_focused, hexColor(toHex(col_text)));
+        gui.setStyle(c, .border_color_pressed, hexColor(toHex(col_accent)));
+        gui.setStyle(c, .base_color_pressed, hexColor(toHex(pressed_bg)));
+        gui.setStyle(c, .text_color_pressed, hexColor(toHex(col_text)));
+        gui.setStyle(c, .border_color_disabled, hexColor(toHex(mixHex(col_border, col_bg, 0.5))));
+        gui.setStyle(c, .base_color_disabled, hexColor(toHex(disabled_bg)));
+        gui.setStyle(c, .text_color_disabled, hexColor(toHex(col_muted)));
+        gui.setStyle(c, .border_width, 1);
+        gui.setStyle(c, .text_padding, 6);
+    }
+    ui_input.setColors(field_bg, focused_bg, col_border, col_text, col_muted, col_accent);
+}
 
 const EdRegions = struct {
     toolbar: rl.Rectangle,
@@ -248,6 +346,11 @@ const EdField = enum {
     blink_ms,
     min,
     max,
+    rotation,
+    corner_radius,
+    arc_degrees,
+    start_angle,
+    bar_thickness,
     // Strings.
     text,
     label,
@@ -261,6 +364,12 @@ const EdField = enum {
     flash_color,
     label_color,
     accent_color,
+    on_fill,
+    off_fill,
+    on_text_color,
+    off_text_color,
+    on_border,
+    off_border,
     throttle_color,
     brake_color,
     clutch_color,
@@ -275,14 +384,72 @@ const PickerKind = enum {
     channel2,
     corner,
     @"align",
+    valign,
+    shape,
     orientation,
     edge,
     unsupported,
     scale,
     layout,
+    import_layout,
     image_off,
     image_on,
 };
+
+fn toggleGroupCount(kind: PickerKind) usize {
+    return switch (kind) {
+        .corner => 4,
+        .@"align" => 3,
+        .valign => 3,
+        .shape => 3,
+        .orientation => 2,
+        .edge => 4,
+        .unsupported => 3,
+        .scale => 2,
+        else => 0,
+    };
+}
+
+fn toggleGroupLabel(kind: PickerKind, idx: usize) []const u8 {
+    return switch (kind) {
+        .corner => (@as(tel.Corner, @enumFromInt(idx))).label(),
+        .@"align" => switch (@as(layout.Align, @enumFromInt(idx))) {
+            .left => "Left",
+            .center => "Center",
+            .right => "Right",
+        },
+        .valign => switch (@as(layout.VAlign, @enumFromInt(idx))) {
+            .top => "Top",
+            .middle => "Middle",
+            .bottom => "Bottom",
+        },
+        .shape => switch (@as(layout.Shape, @enumFromInt(idx))) {
+            .rect => "Rect",
+            .rounded => "Round",
+            .circle => "Circle",
+        },
+        .orientation => switch (@as(layout.Orientation, @enumFromInt(idx))) {
+            .horizontal => "Horiz",
+            .vertical => "Vert",
+        },
+        .edge => switch (@as(layout.Edge, @enumFromInt(idx))) {
+            .top => "Top",
+            .bottom => "Bottom",
+            .left => "Left",
+            .right => "Right",
+        },
+        .unsupported => switch (@as(layout.Unsupported, @enumFromInt(idx))) {
+            .placeholder => "Dash",
+            .hide => "Hide",
+            .zero => "Zero",
+        },
+        .scale => switch (@as(layout.Scale, @enumFromInt(idx))) {
+            .fit => "Fit",
+            .cover => "Cover",
+        },
+        else => "",
+    };
+}
 
 const Picker = struct {
     kind: PickerKind = .none,
@@ -315,6 +482,11 @@ const StartRect = struct {
     h: f32 = 0,
 };
 
+const FileEntry = struct {
+    name: []const u8,
+    is_dir: bool,
+};
+
 const max_history = 64;
 
 const Editor = struct {
@@ -342,6 +514,17 @@ const Editor = struct {
     edit_buf: [512]u8 = @splat(0),
     session_field: EdField = .none,
     picker: Picker = .{},
+    cp: color_picker.State = .{},
+    color_field: EdField = .none,
+    file_open: bool = false,
+    file_fresh: bool = false,
+    file_field: EdField = .none,
+    file_dir: [512]u8 = @splat(0),
+    file_entries: []FileEntry = &.{},
+    file_entries_owned: bool = false,
+    file_scroll: f32 = 0,
+    file_drives: [26]bool = @splat(false),
+    file_error: [256]u8 = @splat(0),
     drag: DragMode = .none,
     drag_start_mouse: rl.Vector2 = .{ .x = 0, .y = 0 },
     drag_start_rect: StartRect = .{},
@@ -370,10 +553,22 @@ const Editor = struct {
     }
 
     fn deinit(self: *Editor) void {
+        self.freeFileEntries();
         for (self.history.items) |b| self.gpa.free(b);
         self.history.deinit(self.gpa);
         self.rend.deinit();
         self.arena.deinit();
+    }
+
+    fn freeFileEntries(self: *Editor) void {
+        if (!self.file_entries_owned) {
+            self.file_entries = &.{};
+            return;
+        }
+        for (self.file_entries) |e| self.gpa.free(e.name);
+        self.gpa.free(self.file_entries);
+        self.file_entries = &.{};
+        self.file_entries_owned = false;
     }
 
     fn mem(self: *Editor) std.mem.Allocator {
@@ -394,6 +589,245 @@ const Editor = struct {
     fn refreshLayouts(self: *Editor) void {
         self.layouts = scanLayouts(self.store, self.mem());
         self.images = scanImages(self.store, self.mem());
+    }
+
+    fn refreshImages(self: *Editor) void {
+        self.images = scanImages(self.store, self.mem());
+    }
+
+    // -----------------------------------------------------------------------
+    // File browser (for image widgets)
+    // -----------------------------------------------------------------------
+
+    fn setFileError(self: *Editor, comptime fmt: []const u8, args: anytype) void {
+        const s = std.fmt.bufPrint(self.file_error[0 .. self.file_error.len - 1], fmt, args) catch "";
+        self.file_error[s.len] = 0;
+    }
+
+    fn imageTarget(self: *Editor, field: EdField) ?*[]const u8 {
+        const w = self.selectedWidget() orelse return null;
+        return switch (field) {
+            .image_off => &w.image_off,
+            .image_on => &w.image_on,
+            else => null,
+        };
+    }
+
+    fn scanDrives(self: *Editor) void {
+        self.file_drives = @splat(false);
+        if (@import("builtin").os.tag != .windows) return;
+        var i: usize = 0;
+        while (i < 26) : (i += 1) {
+            const letter: u8 = @intCast('A' + i);
+            var pbuf: [8]u8 = .{ letter, ':', '\\', 0, 0, 0, 0, 0 };
+            std.Io.Dir.cwd().access(self.store.io, pbuf[0..3], .{}) catch continue;
+            self.file_drives[i] = true;
+        }
+    }
+
+    fn loadFileDir(self: *Editor, dir: []const u8) void {
+        // Copy through a local buffer: callers may pass a slice of `file_dir`.
+        var tmp: [512]u8 = @splat(0);
+        setBuf(&tmp, dir);
+        setBuf(&self.file_dir, bufStr(&tmp));
+        self.file_error[0] = 0;
+        self.file_scroll = 0;
+        self.freeFileEntries();
+        var dir_handle = std.Io.Dir.cwd().openDir(self.store.io, bufStr(&self.file_dir), .{ .iterate = true }) catch |err| {
+            self.setFileError("Cannot open folder: {s}", .{@errorName(err)});
+            return;
+        };
+        defer dir_handle.close(self.store.io);
+        var entries = std.ArrayList(FileEntry).empty;
+        defer entries.deinit(self.gpa);
+        var it = dir_handle.iterate();
+        while (it.next(self.store.io) catch null) |entry| {
+            if (entry.kind == .directory) {
+                const name = self.gpa.dupe(u8, entry.name) catch continue;
+                entries.append(self.gpa, .{ .name = name, .is_dir = true }) catch self.gpa.free(name);
+                continue;
+            }
+            const exts = [_][]const u8{ ".png", ".jpg", ".jpeg", ".bmp", ".tga", ".gif", ".qoi" };
+            var ok = false;
+            for (exts) |ext| {
+                if (entry.name.len > ext.len and std.ascii.eqlIgnoreCase(entry.name[entry.name.len - ext.len ..], ext)) {
+                    ok = true;
+                    break;
+                }
+            }
+            if (!ok) continue;
+            const name = self.gpa.dupe(u8, entry.name) catch continue;
+            entries.append(self.gpa, .{ .name = name, .is_dir = false }) catch self.gpa.free(name);
+        }
+        const slice: []FileEntry = entries.toOwnedSlice(self.gpa) catch &.{};
+        if (slice.len > 0) self.file_entries_owned = true;
+        std.mem.sort(FileEntry, slice, {}, struct {
+            fn less(_: void, a: FileEntry, b: FileEntry) bool {
+                if (a.is_dir != b.is_dir) return a.is_dir;
+                return std.ascii.lessThanIgnoreCase(a.name, b.name);
+            }
+        }.less);
+        self.file_entries = slice;
+    }
+
+    fn openFileBrowser(self: *Editor, field: EdField) void {
+        self.picker.open = false;
+        self.cp.close();
+        self.active = .none;
+        self.session_field = .none;
+        self.file_open = true;
+        self.file_fresh = true;
+        self.file_field = field;
+        self.scanDrives();
+        const start = self.store.path("assets/images") catch null;
+        if (start) |s| {
+            defer self.store.gpa.free(s);
+            self.loadFileDir(s);
+        } else {
+            self.loadFileDir(self.store.data_dir);
+        }
+    }
+
+    fn fileGoUp(self: *Editor) void {
+        var pbuf: [512]u8 = @splat(0);
+        const cur = bufStr(&self.file_dir);
+        if (std.fs.path.dirname(cur)) |parent| {
+            if (!std.mem.eql(u8, parent, cur)) {
+                setBuf(&pbuf, parent);
+                self.loadFileDir(bufStr(&pbuf));
+            }
+        }
+    }
+
+    fn filePick(self: *Editor, name: []const u8) void {
+        const target = self.imageTarget(self.file_field) orelse {
+            self.file_open = false;
+            return;
+        };
+        const cur = bufStr(&self.file_dir);
+        const full = std.fs.path.join(self.gpa, &.{ cur, name }) catch return;
+        defer self.gpa.free(full);
+        const bytes = std.Io.Dir.cwd().readFileAlloc(self.store.io, full, self.gpa, .limited(32 * 1024 * 1024)) catch |err| {
+            self.setFileError("Cannot read image: {s}", .{@errorName(err)});
+            return;
+        };
+        defer self.gpa.free(bytes);
+        // Copy into data/assets/images so the layout stays self-contained.
+        const base = std.fs.path.basename(name);
+        var chosen_buf: [256]u8 = undefined;
+        var chosen_len: usize = 0;
+        var try_n: usize = 0;
+        while (try_n < 100) : (try_n += 1) {
+            const candidate = if (try_n == 0)
+                std.fmt.bufPrint(&chosen_buf, "assets/images/{s}", .{base}) catch break
+            else
+                std.fmt.bufPrint(&chosen_buf, "assets/images/{d}_{s}", .{ try_n, base }) catch break;
+            if (self.store.exists(candidate)) continue;
+            self.store.writeAtomic(candidate, bytes) catch |err| {
+                self.setFileError("Cannot copy image: {s}", .{@errorName(err)});
+                return;
+            };
+            chosen_len = candidate.len;
+            break;
+        }
+        if (chosen_len == 0) {
+            self.setFileError("Cannot copy image.", .{});
+            return;
+        }
+        const rel = self.mem().dupe(u8, chosen_buf[0..chosen_len]) catch return;
+        target.* = rel;
+        self.noteEdit(self.file_field);
+        self.refreshImages();
+        self.file_open = false;
+        self.file_field = .none;
+        self.setMsg(false, "Image imported: {s}", .{rel});
+    }
+
+    fn drawFileBrowser(self: *Editor) void {
+        const sw: f32 = @floatFromInt(rl.getScreenWidth());
+        const sh: f32 = @floatFromInt(rl.getScreenHeight());
+        const pw: f32 = @min(780.0, sw - 32.0);
+        const ph: f32 = @min(600.0, sh - 32.0);
+        const px = (sw - pw) * 0.5;
+        const py = (sh - ph) * 0.5;
+        const panel = rect(px, py, pw, ph);
+        const fresh = self.file_fresh;
+        self.file_fresh = false;
+        const mouse = rl.getMousePosition();
+        rl.drawRectangle(0, 0, @intFromFloat(sw), @intFromFloat(sh), rl.Color{ .r = 0, .g = 0, .b = 0, .a = 120 });
+        rl.drawRectangleRec(panel, col_panel);
+        rl.drawRectangleLinesEx(panel, 1.0, col_accent);
+        drawTextF("PICK IMAGE FILE", px + 14.0, py + 10.0, 14, col_accent);
+        const up_b = rect(px + pw - 190.0, py + 10.0, 80.0, 28.0);
+        if (buttonZ(up_b, "Up")) self.fileGoUp();
+        const cancel_b = rect(px + pw - 102.0, py + 10.0, 88.0, 28.0);
+        if (buttonZ(cancel_b, "Cancel")) {
+            self.file_open = false;
+            self.file_field = .none;
+            return;
+        }
+        // Drive shortcuts.
+        var dx = px + 14.0;
+        var di: usize = 0;
+        while (di < 26) : (di += 1) {
+            if (!self.file_drives[di]) continue;
+            var dbuf: [4]u8 = .{ @intCast('A' + di), ':', 0, 0 };
+            const db = rect(dx, py + 46.0, 38.0, 26.0);
+            if (buttonZ(db, dbuf[0..2])) {
+                var pbuf: [4]u8 = .{ @intCast('A' + di), ':', '\\', 0 };
+                self.loadFileDir(pbuf[0..3]);
+            }
+            dx += 42.0;
+        }
+        // Current directory path.
+        drawTextF(bufStr(&self.file_dir), px + 14.0, py + 84.0, 13, col_muted);
+
+        const list = rect(px + 14.0, py + 108.0, pw - 28.0, ph - 122.0);
+        rl.drawRectangleRec(list, col_bg);
+        rl.drawRectangleLinesEx(list, 1.0, col_border);
+        const row_h: f32 = 30.0;
+        const total_h = @as(f32, @floatFromInt(self.file_entries.len)) * row_h;
+        const max_scroll = @max(0.0, total_h - list.height);
+        if (rl.checkCollisionPointRec(mouse, list)) {
+            self.file_scroll = std.math.clamp(self.file_scroll - rl.getMouseWheelMove() * row_h * 2.0, 0.0, max_scroll);
+        }
+        if (self.file_error[0] != 0) {
+            drawTextF(bufStr(&self.file_error), list.x + 10.0, list.y + 8.0, 13, col_bad);
+        } else if (self.file_entries.len == 0) {
+            drawTextF("No subfolders or images in this folder.", list.x + 10.0, list.y + 8.0, 13, col_muted);
+        }
+        rl.beginScissorMode(@intFromFloat(list.x), @intFromFloat(list.y), @intFromFloat(list.width), @intFromFloat(list.height));
+        var clicked: ?usize = null;
+        for (self.file_entries, 0..) |e, i| {
+            const ey = list.y + @as(f32, @floatFromInt(i)) * row_h - self.file_scroll;
+            if (ey + row_h < list.y or ey > list.y + list.height) continue;
+            const er = rect(list.x + 4.0, ey + 2.0, list.width - 8.0, row_h - 4.0);
+            const hover = rl.checkCollisionPointRec(mouse, er);
+            if (hover) rl.drawRectangleRec(er, rl.Color{ .r = 0x1b, .g = 0x20, .b = 0x2b, .a = 255 });
+            var lbuf: [300]u8 = undefined;
+            const label = if (e.is_dir)
+                fmtZ(&lbuf, "[DIR]  {s}", .{e.name})
+            else
+                fmtZ(&lbuf, "{s}", .{e.name});
+            drawTextF(label, er.x + 8.0, er.y + 5.0, 13, if (e.is_dir) col_accent else col_text);
+            if (!fresh and hover and rl.isMouseButtonPressed(.left)) clicked = i;
+        }
+        rl.endScissorMode();
+        if (clicked) |ci| {
+            const e = self.file_entries[ci];
+            if (e.is_dir) {
+                const cur = bufStr(&self.file_dir);
+                const joined = std.fs.path.join(self.gpa, &.{ cur, e.name }) catch return;
+                defer self.gpa.free(joined);
+                var pbuf: [512]u8 = @splat(0);
+                setBuf(&pbuf, joined);
+                self.loadFileDir(bufStr(&pbuf));
+            } else {
+                var nbuf: [300]u8 = @splat(0);
+                setBuf(&nbuf, e.name);
+                self.filePick(bufStr(&nbuf));
+            }
+        }
     }
 
     fn serialize(self: *Editor) ?[]u8 {
@@ -856,9 +1290,8 @@ const Editor = struct {
 
     fn checkRow(self: *Editor, bounds: rl.Rectangle, label_txt: []const u8, target: *bool, tip_txt: []const u8) void {
         tip(bounds, tip_txt);
-        var v = target.*;
-        if (checkBoxZ(bounds, label_txt, &v)) {
-            target.* = v;
+        if (toggleSwitchZ(bounds, label_txt, target.*)) {
+            target.* = !target.*;
             self.session_field = .none;
             self.commitHistory();
         }
@@ -898,12 +1331,15 @@ const Editor = struct {
             .channel => "Telemetry channel",
             .channel2 => "Trigger (active) channel",
             .corner => "Tyre corner",
-            .@"align" => "Text alignment",
+            .@"align" => "Horizontal alignment",
+            .valign => "Vertical alignment",
+            .shape => "Widget shape",
             .orientation => "Orientation",
             .edge => "Accent edge",
             .unsupported => "When channel is unavailable",
             .scale => "Scaling mode",
             .layout => "Open layout",
+            .import_layout => "Import layout base",
             .image_off => "Off image",
             .image_on => "On image (trigger active)",
             .none => "",
@@ -916,11 +1352,14 @@ const Editor = struct {
             .channel, .channel2 => @typeInfo(tel.Channel).@"enum".field_names.len,
             .corner => 4,
             .@"align" => 3,
+            .valign => 3,
+            .shape => 3,
             .orientation => 2,
             .edge => 4,
             .unsupported => 3,
             .scale => 2,
             .layout => self.layouts.len,
+            .import_layout => self.layouts.len,
             .image_off, .image_on => self.images.len + 1,
         };
     }
@@ -938,11 +1377,13 @@ const Editor = struct {
                 break :blk c.label();
             },
             .@"align" => @tagName(@as(layout.Align, @enumFromInt(idx))),
+            .valign => @tagName(@as(layout.VAlign, @enumFromInt(idx))),
+            .shape => @tagName(@as(layout.Shape, @enumFromInt(idx))),
             .orientation => @tagName(@as(layout.Orientation, @enumFromInt(idx))),
             .edge => @tagName(@as(layout.Edge, @enumFromInt(idx))),
             .unsupported => @tagName(@as(layout.Unsupported, @enumFromInt(idx))),
             .scale => @tagName(@as(layout.Scale, @enumFromInt(idx))),
-            .layout => if (idx < self.layouts.len) self.layouts[idx] else "",
+            .layout, .import_layout => if (idx < self.layouts.len) self.layouts[idx] else "",
             .image_off, .image_on => blk: {
                 if (idx == 0) break :blk "(none)";
                 const n = idx - 1;
@@ -958,6 +1399,8 @@ const Editor = struct {
             .channel2 => if (self.selectedWidget()) |w| @intFromEnum(w.channel2) else 0,
             .corner => if (self.selectedWidget()) |w| @intFromEnum(w.corner) else 0,
             .@"align" => if (self.selectedWidget()) |w| @intFromEnum(w.@"align") else 0,
+            .valign => if (self.selectedWidget()) |w| @intFromEnum(w.valign) else 0,
+            .shape => if (self.selectedWidget()) |w| @intFromEnum(w.shape) else 0,
             .orientation => if (self.selectedWidget()) |w| @intFromEnum(w.orientation) else 0,
             .edge => if (self.selectedWidget()) |w| @intFromEnum(w.edge) else 0,
             .unsupported => if (self.selectedWidget()) |w| @intFromEnum(w.unsupported) else 0,
@@ -968,6 +1411,7 @@ const Editor = struct {
                 }
                 break :blk 0;
             },
+            .import_layout => 0,
             .image_off, .image_on => blk: {
                 const w = self.selectedWidget() orelse break :blk 0;
                 const cur = if (self.picker.kind == .image_off) w.image_off else w.image_on;
@@ -1048,6 +1492,17 @@ const Editor = struct {
                 if (idx < self.layouts.len) _ = self.openLayoutSpec(self.layouts[idx]);
                 return;
             },
+            .import_layout => {
+                if (idx < self.layouts.len) {
+                    const base_path = self.layouts[idx];
+                    const base = loadLayoutSpec(self.store, self.mem(), base_path) catch return;
+                    self.layout.widgets = base.widgets;
+                    self.layout.background = base.background;
+                    self.layout.scale = base.scale;
+                    self.commitHistory();
+                }
+                return;
+            },
             .scale => {
                 const v: layout.Scale = @enumFromInt(idx);
                 if (v != self.layout.scale) {
@@ -1105,6 +1560,20 @@ const Editor = struct {
                     self.commitHistory();
                 }
             },
+            .valign => {
+                const v: layout.VAlign = @enumFromInt(idx);
+                if (v != w.valign) {
+                    w.valign = v;
+                    self.commitHistory();
+                }
+            },
+            .shape => {
+                const v: layout.Shape = @enumFromInt(idx);
+                if (v != w.shape) {
+                    w.shape = v;
+                    self.commitHistory();
+                }
+            },
             .orientation => {
                 const v: layout.Orientation = @enumFromInt(idx);
                 if (v != w.orientation) {
@@ -1126,7 +1595,7 @@ const Editor = struct {
                     self.commitHistory();
                 }
             },
-            .none, .layout, .scale, .image_off, .image_on => {},
+            .none, .layout, .import_layout, .scale, .image_off, .image_on => {},
         }
     }
 
@@ -1267,6 +1736,20 @@ const Editor = struct {
     // -----------------------------------------------------------------------
 
     fn handleShortcuts(self: *Editor) void {
+        if (self.file_open) {
+            if (rl.isKeyPressed(.escape)) {
+                self.file_open = false;
+                self.file_field = .none;
+            }
+            return;
+        }
+        if (self.cp.open) {
+            if (rl.isKeyPressed(.escape)) {
+                self.cp.close();
+                self.color_field = .none;
+            }
+            return;
+        }
         if (self.picker.open) {
             if (rl.isKeyPressed(.escape)) self.picker.open = false;
             return;
@@ -1505,7 +1988,9 @@ const Editor = struct {
     fn draw(self: *Editor, tick_ms: u32) void {
         const reg = edRegions();
         const was_open = self.picker.open;
-        if (was_open) gui.lock();
+        const was_color = self.cp.open;
+        const was_file = self.file_open;
+        if (was_open or was_color or was_file) gui.lock();
 
         if (self.active != .none and rl.isMouseButtonPressed(.left)) {
             if (!rl.checkCollisionPointRec(rl.getMousePosition(), self.active_bounds)) {
@@ -1530,8 +2015,10 @@ const Editor = struct {
         self.drawInspector(reg);
         self.drawStatusBar(reg);
 
-        if (was_open) gui.unlock();
+        if (was_open or was_color or was_file) gui.unlock();
         if (self.picker.open) self.drawPicker();
+        if (self.cp.open) self.drawColorPopup();
+        if (self.file_open) self.drawFileBrowser();
         drawTip();
         rl.endDrawing();
 
@@ -1545,43 +2032,46 @@ const Editor = struct {
         rl.drawLineV(.{ .x = 0, .y = reg.toolbar.height }, .{ .x = reg.toolbar.width, .y = reg.toolbar.height }, col_border);
         drawTextF("Layout", 12, y + 8, 14, col_muted);
         var lbuf: [128]u8 = undefined;
-        const lay_b = rect(64, y, 164, 30);
+        const lay_b = rect(64, y, 110, 30);
         tip(lay_b, "Open or create a layout");
         if (buttonZ(lay_b, fmtZ(&lbuf, "{s} [v]", .{self.layout.id}))) self.openPicker(.layout, lay_b);
-        const new_b = rect(236, y, 56, 30);
+        const new_b = rect(180, y, 52, 30);
         tip(new_b, "Create a blank layout (Ctrl+N)");
         if (buttonZ(new_b, "New")) self.newLayout();
-        const save_b = rect(298, y, 56, 30);
+        const import_b = rect(238, y, 62, 30);
+        tip(import_b, "Import another layout as a base");
+        if (buttonZ(import_b, "Import")) self.openPicker(.import_layout, import_b);
+        const save_b = rect(306, y, 52, 30);
         tip(save_b, "Save current layout to data/layouts/ (Ctrl+S)");
         if (buttonZ(save_b, "Save")) _ = self.saveLayout();
-        const undo_b = rect(360, y, 62, 30);
+        const undo_b = rect(364, y, 60, 30);
         tip(undo_b, "Undo last change (Ctrl+Z)");
         if (buttonZ(undo_b, "Undo")) self.undo();
-        const redo_b = rect(428, y, 62, 30);
+        const redo_b = rect(430, y, 60, 30);
         tip(redo_b, "Redo last undone change (Ctrl+Y)");
         if (buttonZ(redo_b, "Redo")) self.redo();
-        const prev_b = rect(498, y, 116, 30);
+        const prev_b = rect(496, y, 116, 30);
         tip(prev_b, "Toggle demo telemetry preview (P)");
         if (buttonZ(prev_b, if (self.preview) "Preview: ON" else "Preview: OFF")) self.preview = !self.preview;
-        const grid_b = rect(620, y, 96, 30);
+        const grid_b = rect(618, y, 96, 30);
         tip(grid_b, "Toggle layout grid (G)");
         if (buttonZ(grid_b, if (self.grid) "Grid: ON" else "Grid: OFF")) self.grid = !self.grid;
-        const snap_b = rect(722, y, 96, 30);
+        const snap_b = rect(720, y, 96, 30);
         tip(snap_b, "Toggle snap-to-grid (N)");
         if (buttonZ(snap_b, if (self.snap) "Snap: ON" else "Snap: OFF")) self.snap = !self.snap;
-        const zoom_out_b = rect(826, y, 30, 30);
+        const zoom_out_b = rect(822, y, 30, 30);
         tip(zoom_out_b, "Zoom out");
         if (buttonZ(zoom_out_b, "-")) self.zoom = std.math.clamp(self.zoom * 0.9, 0.15, 5.0);
         var zbuf: [32]u8 = undefined;
         const zoom_pct: i32 = @intFromFloat(@round(self.zoom * 100.0));
-        drawTextF(fmtZ(&zbuf, "{d}%", .{zoom_pct}), 862, y + 8, 14, col_text);
-        const zoom_in_b = rect(908, y, 30, 30);
+        drawTextF(fmtZ(&zbuf, "{d}%", .{zoom_pct}), 858, y + 8, 14, col_text);
+        const zoom_in_b = rect(904, y, 30, 30);
         tip(zoom_in_b, "Zoom in");
         if (buttonZ(zoom_in_b, "+")) self.zoom = std.math.clamp(self.zoom * 1.1, 0.15, 5.0);
-        const fit_b = rect(944, y, 46, 30);
+        const fit_b = rect(940, y, 46, 30);
         tip(fit_b, "Zoom to fit layout in view");
         if (buttonZ(fit_b, "Fit")) self.fit_pending = true;
-        if (self.dirty) drawTextF("unsaved", 1006, y + 8, 14, col_accent);
+        if (self.dirty) drawTextF("unsaved", 994, y + 8, 14, col_accent);
     }
 
     fn drawPalette(self: *Editor, reg: EdRegions) void {
@@ -1817,62 +2307,193 @@ const Editor = struct {
     }
 
     fn numCell(self: *Editor, field: EdField, x: f32, y: f32, w: f32, label_txt: []const u8, target: *f32, min: f32, max: f32, tip_txt: []const u8) void {
-        const bounds = rect(x + 48.0, y, w - 48.0, 26.0);
+        const bounds = rect(x + 92.0, y, w - 92.0, 26.0);
         tip(bounds, tip_txt);
-        drawTextF(label_txt, x, y + 6.0, 13, col_muted);
+        drawTextF(label_txt, x, y + 5.0, 13, col_muted);
         _ = self.inputNumApply(field, bounds, target, min, max);
     }
 
     fn textRowLw(self: *Editor, field: EdField, x: f32, y: f32, w: f32, label_txt: []const u8, target: *[]const u8, lw: f32, tip_txt: []const u8) void {
         const bounds = rect(x + lw, y, w - lw, 26.0);
         tip(bounds, tip_txt);
-        drawTextF(label_txt, x, y + 6.0, 13, col_muted);
+        drawTextF(label_txt, x, y + 5.0, 13, col_muted);
         _ = self.inputTextApply(field, bounds, target);
     }
 
     fn colorRow(self: *Editor, field: EdField, x: f32, y: f32, w: f32, label_txt: []const u8, target: *[]const u8, tip_txt: []const u8) void {
-        const bounds = rect(x + 124.0, y, w - 124.0, 26.0);
+        const lw: f32 = 104.0;
+        const sw_w: f32 = 46.0;
+        const bounds = rect(x + lw + sw_w + 8.0, y, w - lw - sw_w - 8.0, 26.0);
         tip(bounds, tip_txt);
-        drawTextF(label_txt, x, y + 6.0, 13, col_muted);
-        const sw = rect(x + 96.0, y + 2.0, 24.0, 22.0);
+        drawTextF(label_txt, x, y + 5.0, 13, col_muted);
+        const sw = rect(x + lw - 2.0, y + 2.0, sw_w, 22.0);
+        tip(sw, "Click to open the colour picker");
+        color_picker.drawCheckerboard(sw, 6.0);
         rl.drawRectangleRec(sw, render.color(target.*));
         rl.drawRectangleLinesEx(sw, 1.0, col_border);
+        if (!gui.isLocked() and !self.cp.open and rl.isMouseButtonPressed(.left) and rl.checkCollisionPointRec(rl.getMousePosition(), sw)) {
+            self.cp.openAt(sw, render.parseColor(target.*) orelse .{ .r = 255, .g = 255, .b = 255, .a = 255 });
+            self.color_field = field;
+            self.active = .none;
+            self.session_field = .none;
+        }
         _ = self.inputTextApply(field, bounds, target);
     }
 
+    fn colorTarget(self: *Editor, field: EdField) ?*[]const u8 {
+        switch (field) {
+            .lay_bg => return &self.layout.background,
+            .color => {
+                const w = self.selectedWidget() orelse return null;
+                return &w.color;
+            },
+            .color2 => {
+                const w = self.selectedWidget() orelse return null;
+                return &w.color2;
+            },
+            .fill => {
+                const w = self.selectedWidget() orelse return null;
+                return &w.fill;
+            },
+            .track => {
+                const w = self.selectedWidget() orelse return null;
+                return &w.track;
+            },
+            .border => {
+                const w = self.selectedWidget() orelse return null;
+                return &w.border;
+            },
+            .reverse_color => {
+                const w = self.selectedWidget() orelse return null;
+                return &w.reverse_color;
+            },
+            .flash_color => {
+                const w = self.selectedWidget() orelse return null;
+                return &w.flash_color;
+            },
+            .label_color => {
+                const w = self.selectedWidget() orelse return null;
+                return &w.label_color;
+            },
+            .accent_color => {
+                const w = self.selectedWidget() orelse return null;
+                return &w.accent_color;
+            },
+            .on_fill => {
+                const w = self.selectedWidget() orelse return null;
+                return &w.on_fill;
+            },
+            .off_fill => {
+                const w = self.selectedWidget() orelse return null;
+                return &w.off_fill;
+            },
+            .on_text_color => {
+                const w = self.selectedWidget() orelse return null;
+                return &w.on_text_color;
+            },
+            .off_text_color => {
+                const w = self.selectedWidget() orelse return null;
+                return &w.off_text_color;
+            },
+            .on_border => {
+                const w = self.selectedWidget() orelse return null;
+                return &w.on_border;
+            },
+            .off_border => {
+                const w = self.selectedWidget() orelse return null;
+                return &w.off_border;
+            },
+            else => return null,
+        }
+    }
+
+    fn drawColorPopup(self: *Editor) void {
+        const target = self.colorTarget(self.color_field) orelse {
+            self.cp.close();
+            self.color_field = .none;
+            return;
+        };
+        const initial = render.parseColor(target.*) orelse rl.Color{ .r = 255, .g = 255, .b = 255, .a = 255 };
+        if (color_picker.drawPopup(&self.cp, "COLOR PICKER", initial, col_panel, col_border, col_text, col_muted, col_accent)) |c| {
+            var hbuf: [16]u8 = undefined;
+            const hex = render.formatColor(&hbuf, c);
+            const dup = self.mem().dupe(u8, hex) catch null;
+            if (dup) |d| {
+                target.* = d;
+                self.noteEdit(self.color_field);
+            }
+        }
+        if (!self.cp.open) self.color_field = .none;
+    }
+
     fn selectorRow(self: *Editor, kind: PickerKind, x: f32, y: f32, w: f32, label_txt: []const u8, tip_txt: []const u8) void {
-        self.selectorCell(kind, x, y, w, label_txt, 96.0, tip_txt);
+        self.selectorCell(kind, x, y, w, label_txt, 100.0, tip_txt);
     }
 
     fn selectorCell(self: *Editor, kind: PickerKind, x: f32, y: f32, w: f32, label_txt: []const u8, lw: f32, tip_txt: []const u8) void {
         const bounds = rect(x + lw, y, w - lw, 26.0);
         tip(bounds, tip_txt);
-        drawTextF(label_txt, x, y + 6.0, 13, col_muted);
+        drawTextF(label_txt, x, y + 5.0, 13, col_muted);
+        if (toggleGroupCount(kind) > 0) {
+            const count = toggleGroupCount(kind);
+            const gap: f32 = 4.0;
+            const total_gap = gap * @as(f32, @floatFromInt(count - 1));
+            const bw = @max(24.0, (bounds.width - total_gap) / @as(f32, @floatFromInt(count)));
+            const old_kind = self.picker.kind;
+            self.picker.kind = kind;
+            const cur = self.pickerCurrent();
+            var i: usize = 0;
+            while (i < count) : (i += 1) {
+                const br = rect(bounds.x + @as(f32, @floatFromInt(i)) * (bw + gap), y, bw, 26.0);
+                if (toggleButtonZ(br, toggleGroupLabel(kind, i), i == cur)) {
+                    self.pickerSelect(i);
+                    self.picker.kind = old_kind;
+                    return;
+                }
+            }
+            self.picker.kind = old_kind;
+            return;
+        }
         var lbuf: [128]u8 = undefined;
-        const cur = self.pickerLabel(kind, &lbuf);
+        const cur_label = self.pickerLabel(kind, &lbuf);
         var bbuf: [160]u8 = undefined;
-        if (buttonZ(bounds, fmtZ(&bbuf, "{s}  v", .{cur}))) {
+        if (buttonZ(bounds, fmtZ(&bbuf, "{s}  v", .{cur_label}))) {
             self.openPicker(kind, bounds);
         }
     }
 
     fn imageRow(self: *Editor, field: EdField, kind: PickerKind, x: f32, y: f32, w: f32, label_txt: []const u8, target: *[]const u8, tip_txt: []const u8) void {
-        drawTextF(label_txt, x, y + 6.0, 13, col_muted);
-        const pick_w: f32 = 48.0;
-        const fw = @max(40.0, w - 56.0 - pick_w - 4.0);
-        const text_bounds = rect(x + 56.0, y, fw, 26.0);
+        _ = kind;
+        drawTextF(label_txt, x, y + 5.0, 13, col_muted);
+        const lw: f32 = 84.0;
+        const pick_w: f32 = 56.0;
+        const fw = @max(40.0, w - lw - pick_w - 4.0);
+        const text_bounds = rect(x + lw, y, fw, 26.0);
         tip(text_bounds, tip_txt);
         _ = self.inputTextApply(field, text_bounds, target);
         const b = rect(x + w - pick_w, y, pick_w, 26.0);
-        tip(b, "Open image picker");
-        if (buttonZ(b, "Pick")) self.openPicker(kind, b);
+        tip(b, "Browse for an image file");
+        if (buttonZ(b, "Pick")) self.openFileBrowser(field);
+    }
+
+    fn segmentsRow(self: *Editor, w: *layout.Widget, x: f32, y: f32, wd: f32, tip_txt: []const u8) void {
+        const bounds = rect(x + 92.0, y, wd - 92.0, 26.0);
+        tip(bounds, tip_txt);
+        drawTextF("Segments", x, y + 5.0, 13, col_muted);
+        if (self.inputNumToInt(.segments, bounds, @intCast(w.segments), 0, 64)) |ni| {
+            const nu: u16 = @intCast(std.math.clamp(ni, 0, 64));
+            if (nu != w.segments) {
+                w.segments = nu;
+                self.noteEdit(.segments);
+            }
+        }
     }
 
     fn drawWidgetTab(self: *Editor, w: *layout.Widget, x: f32, yp: *f32, wd: f32) void {
         const half = (wd - 8.0) * 0.5;
         const kind = w.kind;
         const has_channel = switch (kind) {
-            .value, .bar, .lamp, .progress, .image, .text => true,
+            .value, .bar, .lamp, .image, .text => true,
             else => false,
         };
         const has_corner = switch (kind) {
@@ -1880,13 +2501,15 @@ const Editor = struct {
             else => false,
         };
         const has_align = switch (kind) {
-            .text, .value, .delta, .progress, .waiting => true,
+            .text, .value, .waiting, .gear, .lamp => true,
             else => false,
         };
-        const has_orientation = switch (kind) {
-            .bar, .pedals => true,
+        const has_orientation = kind == .bar;
+        const has_shape = switch (kind) {
+            .panel, .value, .bar, .tach, .tyres, .lamp, .gear, .shift_light, .image => true,
             else => false,
         };
+        const show_arc = (kind == .bar or kind == .tach) and w.shape == .circle;
 
         // Geometry.
         self.numCell(.x, x, yp.*, half, "X", &w.x, -10000, 10000, "Left edge in layout coords");
@@ -1894,7 +2517,22 @@ const Editor = struct {
         yp.* += 31.0;
         self.numCell(.w, x, yp.*, half, "W", &w.w, 4, 10000, "Widget width");
         self.numCell(.h, x + half + 8.0, yp.*, half, "H", &w.h, 4, 10000, "Widget height");
-        yp.* += 36.0;
+        yp.* += 33.0;
+        if (has_shape) {
+            self.selectorRow(.shape, x, yp.*, wd, "Shape", "Outline shape: rectangle, rounded rectangle or circle");
+            yp.* += 31.0;
+            if (w.shape == .rounded) {
+                self.numCell(.rotation, x, yp.*, half, "Rotate", &w.rotation, -360, 360, "Rotation in degrees around the widget centre");
+                self.numCell(.corner_radius, x + half + 8.0, yp.*, half, "Corner", &w.corner_radius, 0, 500, "Corner radius in pixels");
+                yp.* += 31.0;
+            } else {
+                self.numCell(.rotation, x, yp.*, wd, "Rotate", &w.rotation, -360, 360, "Rotation in degrees around the widget centre");
+                yp.* += 31.0;
+            }
+        } else {
+            self.numCell(.rotation, x, yp.*, wd, "Rotate", &w.rotation, -360, 360, "Rotation in degrees around the widget centre");
+            yp.* += 31.0;
+        }
 
         // Whole-box alignment relative to the layout.
         self.section(x, yp, wd, "ALIGN TO LAYOUT");
@@ -1917,7 +2555,7 @@ const Editor = struct {
         yp.* += 66.0;
 
         // Data binding.
-        if (has_channel or kind == .lamp or kind == .tach or has_corner or has_align or has_orientation) {
+        if (has_channel or kind == .lamp or kind == .tach or has_corner or has_align or has_orientation or show_arc) {
             self.section(x, yp, wd, "DATA");
             if (has_channel) {
                 const label = if (kind == .image) "Trigger" else "Channel";
@@ -1936,17 +2574,34 @@ const Editor = struct {
                 self.selectorRow(.corner, x, yp.*, wd, "Corner", "Which tyre corner this widget uses (FL/FR/RL/RR)");
                 yp.* += 32.0;
             }
-            if (kind == .tach) {
+            if (kind == .tach and !show_arc) {
                 self.selectorRow(.edge, x, yp.*, wd, "Edge", "Which side of the strip shows the accent line");
                 yp.* += 32.0;
             }
             if (has_align) {
-                self.selectorRow(.@"align", x, yp.*, wd, "Text align", "Horizontal text alignment inside the widget");
+                self.selectorRow(.@"align", x, yp.*, wd, "Align H", "Horizontal text alignment inside the widget");
+                yp.* += 32.0;
+                self.selectorRow(.valign, x, yp.*, wd, "Align V", "Vertical text alignment inside the widget");
                 yp.* += 32.0;
             }
             if (has_orientation) {
                 self.selectorRow(.orientation, x, yp.*, wd, "Orient", "Bar direction: horizontal or vertical");
                 yp.* += 32.0;
+            }
+            if (show_arc) {
+                self.section(x, yp, wd, "CIRCULAR");
+                self.numCell(.arc_degrees, x, yp.*, wd, "Sweep deg", &w.arc_degrees, 10, 360, "Total arc sweep in degrees (e.g. 270 for a tach)");
+                yp.* += 31.0;
+                self.numCell(.start_angle, x, yp.*, wd, "Start deg", &w.start_angle, -360, 360, "Start angle in degrees (0 = east, clockwise; 135 starts lower-left)");
+                yp.* += 31.0;
+                self.numCell(.bar_thickness, x, yp.*, wd, "Thickness", &w.bar_thickness, 0, 500, "Ring thickness in pixels (0 = automatic)");
+                yp.* += 31.0;
+                if (kind == .tach) {
+                    self.checkRow(rect(x, yp.*, wd, 24.0), "Center text", &w.show_center_text, "Show the numeric RPM readout in the centre of the circular tach");
+                    yp.* += 30.0;
+                    self.segmentsRow(w, x, yp.*, wd, "Number of segments around the circular tach (0 = smooth)");
+                    yp.* += 31.0;
+                }
             }
             yp.* += 4.0;
         }
@@ -1954,15 +2609,15 @@ const Editor = struct {
         // Custom images.
         if (kind == .image) {
             self.section(x, yp, wd, "IMAGE");
-            drawTextF("Drop PNG/JPG files into data/assets/images", x, yp.*, 11, col_muted);
-            yp.* += 18.0;
+            drawTextF("Use Pick to browse for an image file", x, yp.*, 11, col_muted);
+            yp.* += 20.0;
             self.imageRow(.image_off, .image_off, x, yp.*, wd, "Off image", &w.image_off,
                 "Path to image shown when trigger is BELOW threshold (relative to data/)");
             yp.* += 31.0;
             self.imageRow(.image_on, .image_on, x, yp.*, wd, "On image", &w.image_on,
                 "Path to image shown when trigger is AT/ABOVE threshold (relative to data/)");
             yp.* += 31.0;
-            drawTextF("ON image while Trigger >= Threshold; otherwise OFF.", x, yp.*, 11, col_muted);
+            drawTextF("ON image while Trigger >= Threshold; else OFF.", x, yp.*, 11, col_muted);
             yp.* += 22.0;
             self.numCell(.threshold, x, yp.*, wd, "Threshold", &w.threshold, 0, 1, "Trigger value [0..1] where ON image appears");
             yp.* += 35.0;
@@ -1975,17 +2630,17 @@ const Editor = struct {
         if (show_text or show_value_text or show_label_text) {
             self.section(x, yp, wd, "TEXT");
             if (show_text) {
-                self.textRowLw(.text, x, yp.*, wd, "Text", &w.text, 56.0, "Static text to display");
+                self.textRowLw(.text, x, yp.*, wd, "Text", &w.text, 64.0, "Static text to display");
                 yp.* += 31.0;
             }
             if (show_value_text) {
-                self.textRowLw(.prefix, x, yp.*, wd, "Prefix", &w.prefix, 56.0, "Text before the number (e.g. unit)");
+                self.textRowLw(.prefix, x, yp.*, wd, "Prefix", &w.prefix, 64.0, "Text before the number (e.g. unit)");
                 yp.* += 31.0;
-                self.textRowLw(.text, x, yp.*, wd, "Suffix", &w.text, 56.0, "Text after the number (e.g. unit)");
+                self.textRowLw(.text, x, yp.*, wd, "Suffix", &w.text, 64.0, "Text after the number (e.g. unit)");
                 yp.* += 31.0;
             }
             if (show_label_text) {
-                self.textRowLw(.label, x, yp.*, wd, "Label", &w.label, 56.0, "Label shown next to the bar/lamp");
+                self.textRowLw(.label, x, yp.*, wd, "Label", &w.label, 64.0, "Label shown next to the bar/lamp");
                 yp.* += 31.0;
             }
             yp.* += 5.0;
@@ -1995,6 +2650,16 @@ const Editor = struct {
         if (kind == .bar) {
             self.section(x, yp, wd, "OPTIONS");
             self.checkRow(rect(x, yp.*, wd, 24.0), "Show label", &w.show_label, "Display the label text alongside the bar");
+            yp.* += 28.0;
+            self.checkRow(rect(x, yp.*, wd, 24.0), "Gradient", &w.gradient, "Blend Fill to Secondary along a circular bar");
+            yp.* += 30.0;
+        } else if (kind == .tach) {
+            self.section(x, yp, wd, "OPTIONS");
+            self.checkRow(rect(x, yp.*, wd, 24.0), "Gradient", &w.gradient, "Blend Fill (low RPM) to Secondary (high RPM)");
+            yp.* += 30.0;
+        } else if (kind == .lamp) {
+            self.section(x, yp, wd, "OPTIONS");
+            self.checkRow(rect(x, yp.*, wd, 24.0), "Solid (no flash)", &w.solid, "Stay solid while the Active channel is true");
             yp.* += 30.0;
         } else if (kind == .tyres) {
             self.section(x, yp, wd, "OPTIONS");
@@ -2002,37 +2667,28 @@ const Editor = struct {
             self.checkRow(rect(x + half + 8.0, yp.*, half, 24.0), "Show brake", &w.show_brake, "Display brake temperature mini-bar");
             yp.* += 28.0;
             self.checkRow(rect(x, yp.*, half, 24.0), "Show wear", &w.show_wear, "Display tyre wear mini-bar");
-            yp.* += 30.0;
-        } else if (kind == .pedals) {
-            self.section(x, yp, wd, "OPTIONS");
-            self.checkRow(rect(x, yp.*, half, 24.0), "Handbrake", &w.show_handbrake, "Add handbrake as a fourth pedal");
-            self.checkRow(rect(x + half + 8.0, yp.*, half, 24.0), "Reverse order", &w.reverse_order, "Reverse left-to-right order (E C B T)");
+            self.checkRow(rect(x + half + 8.0, yp.*, half, 24.0), "Temp colors", &w.temp_colors, "Colour tyres by temperature (off = Fill colour)");
             yp.* += 30.0;
         }
 
         // Kind-specific numeric fields.
         const show_font = switch (kind) {
-            .panel, .tach, .shift_light, .image, .power_bars => false,
+            .panel, .tach, .shift_light, .image => false,
             else => true,
-        };
-        const show_label_size = kind == .lap_panel or kind == .power_bars or kind == .pedals;
+        } or (kind == .tach and show_arc);
         const show_offset = kind == .gear;
         const show_dec = kind == .value;
         const show_thr = kind == .shift_light or kind == .gear;
         const show_blink = kind == .lamp or kind == .gear or kind == .shift_light;
-        const show_gap = kind == .tyres or kind == .pedals;
-        const show_seg = kind == .tach;
+        const show_gap = kind == .tyres;
+        const show_seg = kind == .tach and !show_arc;
         const show_minmax = kind == .bar;
         const show_unsup = kind == .value;
-        const any_numeric = show_font or show_label_size or show_offset or show_dec or show_thr or show_blink or show_gap or show_seg or show_minmax or show_unsup;
+        const any_numeric = show_font or show_offset or show_dec or show_thr or show_blink or show_gap or show_seg or show_minmax or show_unsup;
         if (any_numeric) {
             self.section(x, yp, wd, "SETTINGS");
             if (show_font) {
                 self.numCell(.font_size, x, yp.*, wd, "Font size", &w.font_size, 4, 500, "Main text size in pixels");
-                yp.* += 31.0;
-            }
-            if (show_label_size) {
-                self.numCell(.label_size, x, yp.*, wd, "Label size", &w.label_size, 4, 500, "Label text size in pixels");
                 yp.* += 31.0;
             }
             if (show_offset) {
@@ -2040,9 +2696,9 @@ const Editor = struct {
                 yp.* += 31.0;
             }
             if (show_dec) {
-                const bounds = rect(x + 96.0, yp.*, wd - 96.0, 26.0);
+                const bounds = rect(x + 92.0, yp.*, wd - 92.0, 26.0);
                 tip(bounds, "Decimal places for the value");
-                drawTextF("Decimals", x, yp.* + 6.0, 13, col_muted);
+                drawTextF("Decimals", x, yp.* + 5.0, 13, col_muted);
                 if (self.inputNumToInt(.decimals, bounds, @intCast(w.decimals), 0, 3)) |ni| {
                     const nu: u8 = @intCast(std.math.clamp(ni, 0, 3));
                     if (nu != w.decimals) {
@@ -2057,9 +2713,9 @@ const Editor = struct {
                 yp.* += 31.0;
             }
             if (show_blink) {
-                const bounds = rect(x + 96.0, yp.*, wd - 96.0, 26.0);
-                tip(bounds, "Flash interval in milliseconds (0 = no flash)");
-                drawTextF("Blink ms", x, yp.* + 6.0, 13, col_muted);
+                const bounds = rect(x + 92.0, yp.*, wd - 92.0, 26.0);
+                tip(bounds, "Flash interval in milliseconds (0 = solid, no flash)");
+                drawTextF("Blink ms", x, yp.* + 5.0, 13, col_muted);
                 if (self.inputNumU32(.blink_ms, bounds, w.blink_ms, 0, 5000)) |nv| {
                     if (nv != w.blink_ms) {
                         w.blink_ms = nv;
@@ -2073,16 +2729,7 @@ const Editor = struct {
                 yp.* += 31.0;
             }
             if (show_seg) {
-                const bounds = rect(x + 96.0, yp.*, wd - 96.0, 26.0);
-                tip(bounds, "Number of segments in the RPM strip (0 = auto)");
-                drawTextF("Segments", x, yp.* + 6.0, 13, col_muted);
-                if (self.inputNumToInt(.segments, bounds, @intCast(w.segments), 0, 64)) |ni| {
-                    const nu: u16 = @intCast(std.math.clamp(ni, 0, 64));
-                    if (nu != w.segments) {
-                        w.segments = nu;
-                        self.noteEdit(.segments);
-                    }
-                }
+                self.segmentsRow(w, x, yp.*, wd, "Number of segments in the linear RPM strip (0 = smooth)");
                 yp.* += 31.0;
             }
             if (show_minmax) {
@@ -2140,30 +2787,26 @@ const Editor = struct {
 
         // Determine which color fields are relevant for this widget kind.
         const use_text = switch (kind) {
-            .text, .value, .delta, .progress, .waiting, .lamp, .gear, .lap_panel => true,
+            .text, .value, .waiting, .lamp, .gear, .bar, .tyres, .tach => true,
             else => false,
         };
         const use_color2 = switch (kind) {
-            .delta, .gear, .shift_light => true,
+            .gear, .tach, .bar => true,
             else => false,
         };
         const use_fill = switch (kind) {
-            .panel, .bar, .tach, .lamp, .gear, .shift_light, .image, .power_bars, .pedals, .tyres => true,
+            .panel, .value, .bar, .tach, .lamp, .gear, .shift_light, .image, .tyres => true,
             else => false,
         };
         const use_track = switch (kind) {
-            .bar, .tach, .lamp, .gear, .shift_light, .lap_panel, .power_bars, .pedals, .tyres => true,
+            .bar, .tach, .tyres => true,
             else => false,
         };
-        const use_border = switch (kind) {
-            .panel, .bar, .tach, .lamp, .gear, .shift_light, .lap_panel, .power_bars, .pedals, .tyres, .image => true,
-            else => false,
-        };
+        const use_border = kind != .waiting and kind != .text;
         const use_reverse = kind == .gear;
         const use_flash = kind == .gear or kind == .shift_light;
-        const use_label = kind == .bar or kind == .lamp or kind == .lap_panel or kind == .power_bars or kind == .pedals;
-        const use_accent = kind == .lap_panel or kind == .tach;
-        const use_pedal_colors = kind == .pedals;
+        const use_label = kind == .bar or kind == .lamp;
+        const use_accent = kind == .tach;
 
         drawTextF("Hex #RRGGBB or #RRGGBBAA", x, yp.*, 12, col_accent);
         yp.* += 22.0;
@@ -2172,15 +2815,26 @@ const Editor = struct {
             yp.* += 31.0;
         }
         if (use_color2) {
-            self.colorRow(.color2, x, yp.*, wd, "Secondary", &w.color2, "Alternate colour (delta +/-, reverse gear, shift light)");
+            const c2_label = if (kind == .tach) "High RPM" else if (kind == .bar) "Grad high" else "Secondary";
+            const c2_tip = if (kind == .tach)
+                "High-RPM end of the tach gradient (Fill = low RPM)"
+            else if (kind == .bar)
+                "High end colour when Gradient is enabled"
+            else
+                "Alternate colour (reverse gear / redline flash)";
+            self.colorRow(.color2, x, yp.*, wd, c2_label, &w.color2, c2_tip);
             yp.* += 31.0;
         }
         if (use_fill) {
-            self.colorRow(.fill, x, yp.*, wd, "Fill", &w.fill, "Fill / bar / lamp-on colour");
+            const fill_tip = if (kind == .tach)
+                "Low-RPM colour (gradient start) / strip fill"
+            else
+                "Background, bar fill or lamp-on colour";
+            self.colorRow(.fill, x, yp.*, wd, "Fill", &w.fill, fill_tip);
             yp.* += 31.0;
         }
         if (use_track) {
-            self.colorRow(.track, x, yp.*, wd, "Track", &w.track, "Background / empty-bar / lamp-off colour");
+            self.colorRow(.track, x, yp.*, wd, "Track", &w.track, "Empty background / empty-bar colour");
             yp.* += 31.0;
         }
         if (use_border) {
@@ -2203,20 +2857,27 @@ const Editor = struct {
             yp.* += 31.0;
         }
         if (use_accent) {
-            self.colorRow(.accent_color, x, yp.*, wd, "Accent", &w.accent_color, "Accent colour for best-lap row / tach edge (defaults to Border)");
-            yp.* += 31.0;
-        }
-        if (use_pedal_colors) {
-            self.colorRow(.throttle_color, x, yp.*, wd, "Throttle", &w.throttle_color, "Throttle bar colour (defaults to green)");
-            yp.* += 31.0;
-            self.colorRow(.brake_color, x, yp.*, wd, "Brake", &w.brake_color, "Brake bar colour (defaults to red)");
-            yp.* += 31.0;
-            self.colorRow(.clutch_color, x, yp.*, wd, "Clutch", &w.clutch_color, "Clutch bar colour (defaults to blue)");
-            yp.* += 31.0;
-            self.colorRow(.handbrake_color, x, yp.*, wd, "Handbrake", &w.handbrake_color, "Handbrake bar colour (defaults to purple)");
+            self.colorRow(.accent_color, x, yp.*, wd, "Accent", &w.accent_color, "Accent colour for the tach edge strip (defaults to Border)");
             yp.* += 31.0;
         }
         yp.* += 5.0;
+
+        if (kind == .lamp) {
+            self.section(x, yp, wd, "LAMP STATES");
+            self.colorRow(.on_fill, x, yp.*, wd, "On bg", &w.on_fill, "Background colour while the lamp is lit");
+            yp.* += 31.0;
+            self.colorRow(.off_fill, x, yp.*, wd, "Off bg", &w.off_fill, "Background colour while the lamp is off");
+            yp.* += 31.0;
+            self.colorRow(.on_text_color, x, yp.*, wd, "On text", &w.on_text_color, "Text colour while the lamp is lit");
+            yp.* += 31.0;
+            self.colorRow(.off_text_color, x, yp.*, wd, "Off text", &w.off_text_color, "Text colour while the lamp is off");
+            yp.* += 31.0;
+            self.colorRow(.on_border, x, yp.*, wd, "On brdr", &w.on_border, "Border colour while the lamp is lit");
+            yp.* += 31.0;
+            self.colorRow(.off_border, x, yp.*, wd, "Off brdr", &w.off_border, "Border colour while the lamp is off");
+            yp.* += 31.0;
+            yp.* += 5.0;
+        }
 
         self.section(x, yp, wd, "STYLE");
         self.numCell(.border_width, x, yp.*, half, "Brdr", &w.border_width, 0, 50, "Outline thickness (0 = none)");
@@ -2228,9 +2889,9 @@ const Editor = struct {
         const half = (wd - 8.0) * 0.5;
         drawTextF("LAYOUT", x, yp.*, 14, col_accent);
         yp.* += 24.0;
-        self.textRowLw(.lay_id, x, yp.*, wd, "ID", &self.layout.id, 56.0, "Unique layout identifier (no spaces, used for CLI)");
+        self.textRowLw(.lay_id, x, yp.*, wd, "ID", &self.layout.id, 64.0, "Unique layout identifier (no spaces, used for CLI)");
         yp.* += 31.0;
-        self.textRowLw(.lay_name, x, yp.*, wd, "Name", &self.layout.name, 56.0, "Display name shown in launcher");
+        self.textRowLw(.lay_name, x, yp.*, wd, "Name", &self.layout.name, 64.0, "Display name shown in launcher");
         yp.* += 31.0;
         self.numCell(.lay_w, x, yp.*, half, "Width", &self.layout.width, 16, 7680, "Base layout width in pixels");
         self.numCell(.lay_h, x + half + 8.0, yp.*, half, "Height", &self.layout.height, 16, 4320, "Base layout height in pixels");
@@ -2397,13 +3058,15 @@ pub fn modeEditor(init: std.process.Init, layout_arg: ?[]const u8) !void {
     builtins.ensureFiles(init.arena.allocator(), &store) catch {};
 
     rl.setConfigFlags(.{ .window_resizable = true, .vsync_hint = true });
-    rl.initWindow(1360, 820, "simdash editor");
+    rl.initWindow(1440, 860, "simdash editor");
     defer rl.closeWindow();
     rl.setWindowMinSize(1000, 620);
     rl.setExitKey(.null);
     rl.setTargetFPS(60);
-    applyDarkStyle();
-    ui_font.init(&store);
+    const ar = init.arena.allocator();
+    const cfg = config.load(&store, ar) catch config.defaultConfig(ar) catch config.Config{};
+    applyTheme(cfg.theme);
+    ui_font.initWithFont(&store, cfg.theme.font);
     defer ui_font.deinit();
 
     var ed = Editor.create(init, &store) catch |err| {

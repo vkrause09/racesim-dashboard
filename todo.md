@@ -115,7 +115,17 @@ with a launcher and a widget-based dashboard editor.
 - [x] Per-kind field filtering in Widget & Colors tabs (no dead controls).
 - [ ] Layer reorder and multi-select.
 - [ ] Native Windows open/save dialogs.
-- [ ] Asset import dialog for images (currently copy files into `data/assets/images/`).
+- [x] In-app image file browser for picking/importing image assets.
+- [x] Custom text inputs in launcher and editor (typing, selection, cursor, scroll).
+- [x] Larger UI text and fonts (launcher 1440x920 layout, scaled editor text).
+- [x] Launcher searchable dropdowns for Game, Units, Layout, Monitor.
+- [x] Editable aspect-ratio lock for dashboard display size (with 16:9/4:3/21:9/1:1 presets).
+- [x] Themes (shared font, background/panel/border/text/muted/accent/good/bad colours) in launcher and editor.
+- [x] Color picker on every theme and widget color field.
+- [x] Generic shapes (rect, rounded, circle) and widget rotation; circular tach/bars with arc, start angle, and thickness.
+- [x] Per-widget color/border/label fixes (value/gear borders, tach borders, lamp on/off colors and solid mode, tyre colors, shift light constant mode, tach gradient).
+- [x] Removed composite lap, delta, progress, power-bar, and pedal widgets (recreatable from value/bar/text widgets).
+- [x] Editor field layout/overflow audit.
 - [ ] Thresholds, blink rules, visibility conditions.
 - [ ] Custom scripting.
 
@@ -128,3 +138,7 @@ with a launcher and a widget-based dashboard editor.
 - [ ] Missing font/layout/asset handling.
 - [ ] Docs: FH6 setup, AC setup, ACR setup, editor guide, troubleshooting.
 - [ ] Installer / tray / autostart.
+
+## Low priority / future ideas
+
+- [ ] **Lowest priority:** run a small web server so the dashboard can be viewed on a phone.
